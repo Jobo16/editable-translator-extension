@@ -1,0 +1,28 @@
+{
+  "manifest_version": 3,
+  "name": "Rise Editable Translator Helper",
+  "version": "0.3.0",
+  "description": "Translate editable Chinese text to Vietnamese with translate/retranslate/restore and global auto mode.",
+  "permissions": [],
+  "host_permissions": [
+    "<all_urls>",
+    "https://api.siliconflow.cn/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "css": [
+        "content.css"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}

@@ -1,0 +1,129 @@
+.zhvi-helper-btn-group {
+  all: initial;
+  position: fixed;
+  z-index: 2147483646;
+  display: inline-flex;
+  gap: 3px;
+}
+
+.zhvi-helper-translate-btn,
+.zhvi-helper-retry-btn,
+.zhvi-helper-restore-btn {
+  all: initial;
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  border: 0;
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0.92;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+  transition: transform 0.15s ease, opacity 0.15s ease;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+.zhvi-helper-translate-btn {
+  background: #1b74e4;
+}
+
+.zhvi-helper-retry-btn {
+  background: #5b3ec8;
+}
+
+.zhvi-helper-restore-btn {
+  background: #c97a00;
+}
+
+.zhvi-helper-translate-btn:hover,
+.zhvi-helper-retry-btn:hover,
+.zhvi-helper-restore-btn:hover {
+  opacity: 1;
+  transform: scale(1.08);
+}
+
+.zhvi-helper-translate-btn:disabled,
+.zhvi-helper-retry-btn:disabled,
+.zhvi-helper-restore-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+  transform: none;
+}
+
+.zhvi-helper-btn-group.zhvi-helper-btn-busy {
+  filter: saturate(0.75);
+}
+
+.zhvi-helper-auto-toggle {
+  all: initial;
+  position: fixed;
+  right: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 2147483646;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 74px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: rgba(17, 24, 39, 0.92);
+  color: #ffffff;
+  font-size: 12px;
+  line-height: 1;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.28);
+  cursor: pointer;
+  transition: transform 0.12s ease, opacity 0.12s ease, background-color 0.12s ease;
+}
+
+.zhvi-helper-auto-toggle:hover {
+  transform: translateY(-50%) scale(1.02);
+  opacity: 0.98;
+}
+
+.zhvi-helper-auto-toggle:disabled {
+  cursor: not-allowed;
+  opacity: 0.75;
+  transform: translateY(-50%);
+}
+
+.zhvi-helper-auto-toggle.zhvi-helper-auto-toggle--active {
+  background: rgba(16, 126, 82, 0.95);
+}
+
+.zhvi-helper-toast {
+  all: initial;
+  position: fixed;
+  right: 12px;
+  bottom: 12px;
+  z-index: 2147483647;
+  max-width: min(420px, calc(100vw - 24px));
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: rgba(20, 24, 28, 0.95);
+  color: #ffffff;
+  font-size: 12px;
+  line-height: 1.4;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
+  opacity: 0;
+  transform: translateY(8px);
+  pointer-events: none;
+  transition: opacity 0.15s ease, transform 0.15s ease;
+}
+
+.zhvi-helper-toast.zhvi-helper-toast--show {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.zhvi-helper-toast.zhvi-helper-toast--error {
+  background: rgba(155, 27, 40, 0.97);
+}
