@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Rise Editable Translator Helper",
+  "name": "editable-translator-extention",
   "version": "0.3.0",
-  "description": "Translate editable Chinese text to Vietnamese with translate/retranslate/restore and global auto mode.",
+  "description": "Translate editable text on any webpage with translate/retranslate/restore and global auto mode.",
   "permissions": [
     "storage"
   ],
@@ -26,5 +26,17 @@
       ],
       "run_at": "document_idle"
     }
-  ]
+  ],
+  "icons": {
+    "16": "tran.ico",
+    "32": "tran.ico",
+    "48": "tran.ico",
+    "128": "tran.ico"
+  },
+  "action": {
+    "default_icon": {
+      "16": "tran.ico",
+      "32": "tran.ico"
+    }
+  }
 }
