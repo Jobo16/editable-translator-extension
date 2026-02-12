@@ -9,8 +9,17 @@
     BUSY: `${NS}-btn-busy`,
     TOAST: `${NS}-toast`,
     TOAST_SHOW: `${NS}-toast--show`,
+    CTRL: `${NS}-controls`,
     AUTO: `${NS}-auto-toggle`,
     AUTO_ON: `${NS}-auto-toggle--active`,
+    LANG: `${NS}-lang-toggle`,
+    LANG_PANEL: `${NS}-lang-panel`,
+    LANG_ROW: `${NS}-lang-row`,
+    LANG_LABEL: `${NS}-lang-label`,
+    LANG_SELECT: `${NS}-lang-select`,
+    LANG_ACTIONS: `${NS}-lang-actions`,
+    LANG_SAVE: `${NS}-lang-save`,
+    LANG_CANCEL: `${NS}-lang-cancel`,
     HISTORY_LIMIT: 8,
     AUTO_CONCURRENCY: 4,
     AUTO_DEBOUNCE: 140,
@@ -28,7 +37,22 @@
     SPLIT_MIN: 90,
     SPLIT_MAX: 220
   };
-  const SKIP = [`.${C.BG}`, `.${C.AUTO}`, `.${C.TOAST}`].join(",");
+  const SKIP = [`.${C.BG}`, `.${C.CTRL}`, `.${C.TOAST}`].join(",");
+  const LANG_STORAGE_KEY = `${NS}-lang-pref-v1`;
+  const LANG_OPTIONS = [
+    { code: "zh-CN", label: "中文" },
+    { code: "vi", label: "越南语" },
+    { code: "en", label: "英语" },
+    { code: "ja", label: "日语" },
+    { code: "ko", label: "韩语" },
+    { code: "th", label: "泰语" },
+    { code: "ru", label: "俄语" }
+  ];
+  const DEFAULT_LANG_PREF = {
+    preserveLang: "en",
+    sourceLang: "zh-CN",
+    targetLang: "vi"
+  };
   const EDITABLE = [
     "[contenteditable='true']",
     "[contenteditable='plaintext-only']",
@@ -50,7 +74,16 @@
   const autoManualLock = new WeakSet();
   let toastEl = null;
   let toastTimer = null;
+  let controlsRoot = null;
   let autoBtn = null;
+  let langBtn = null;
+  let langPanel = null;
+  let langPreserveSelect = null;
+  let langSourceSelect = null;
+  let langTargetSelect = null;
+  let langOutsideHandler = null;
+  let langEscHandler = null;
+  let langPref = { ...DEFAULT_LANG_PREF };
   let runtimeDead = false;
   let autoEnabled = false;
   let autoWorkers = 0;
@@ -68,11 +101,48 @@
       return false;
     }
   };
+  const hasStorage = () => {
+    try {
+      return Boolean(chrome?.storage?.local);
+    } catch {
+      return false;
+    }
+  };
+  const getLangInfo = (code) => LANG_OPTIONS.find((it) => it.code === code) || null;
+  const langLabel = (code) => getLangInfo(code)?.label || String(code || "");
+  const normalizeLangCodeInput = (raw) => {
+    const text = String(raw || "").trim().toLowerCase();
+    if (!text) return "";
+    const byCode = LANG_OPTIONS.find((it) => it.code.toLowerCase() === text);
+    if (byCode) return byCode.code;
+    const byLabel = LANG_OPTIONS.find((it) => it.label === String(raw || "").trim());
+    return byLabel ? byLabel.code : "";
+  };
+  const normalizeLangPref = (value) => {
+    const preserveLang = normalizeLangCodeInput(value?.preserveLang);
+    const sourceLang = normalizeLangCodeInput(value?.sourceLang);
+    const targetLang = normalizeLangCodeInput(value?.targetLang);
+    if (!preserveLang || !sourceLang || !targetLang) return null;
+    return { preserveLang, sourceLang, targetLang };
+  };
+  const langBrief = () => `${langLabel(langPref.sourceLang)}→${langLabel(langPref.targetLang)}`;
   const isCtxDead = (e) =>
     String(e instanceof Error ? e.message : e || "")
       .toLowerCase()
       .includes("extension context invalidated");
-  const hasZh = (s) => /[\u3400-\u9fff]/.test(String(s || ""));
+  const langCharMatchers = {
+    "zh-CN": /[\u3400-\u9fff]/,
+    vi: /[A-Za-z\u00c0-\u024f\u1e00-\u1eff]/,
+    en: /[A-Za-z]/,
+    ja: /[\u3040-\u30ff\u31f0-\u31ff\u3400-\u9fff]/,
+    ko: /[\u1100-\u11ff\u3130-\u318f\uac00-\ud7af]/,
+    th: /[\u0e00-\u0e7f]/,
+    ru: /[\u0400-\u04ff]/
+  };
+  const hasSourceText = (s, sourceLang) =>
+    (langCharMatchers[sourceLang] || langCharMatchers["zh-CN"]).test(String(s || ""));
+  const isSourceChar = (ch, sourceLang) =>
+    (langCharMatchers[sourceLang] || langCharMatchers["zh-CN"]).test(String(ch || ""));
   const norm = (s) =>
     String(s || "").replace(/\u00a0/g, " ").replace(/\r/g, "").replace(/\n{3,}/g, "\n\n").trim();
   const isShort = (t) => {
@@ -121,12 +191,52 @@
     if (toastTimer) clearTimeout(toastTimer);
     toastTimer = setTimeout(() => toastEl && toastEl.classList.remove(C.TOAST_SHOW), 1800);
   }
+  function storageGet(keys) {
+    return new Promise((resolve) => {
+      if (!hasStorage()) return resolve({});
+      try {
+        chrome.storage.local.get(keys, (res) => {
+          try {
+            if (chrome.runtime.lastError) return resolve({});
+          } catch {}
+          resolve(res || {});
+        });
+      } catch {
+        resolve({});
+      }
+    });
+  }
+  function storageSet(data) {
+    return new Promise((resolve) => {
+      if (!hasStorage()) return resolve(false);
+      try {
+        chrome.storage.local.set(data, () => {
+          try {
+            if (chrome.runtime.lastError) return resolve(false);
+          } catch {}
+          resolve(true);
+        });
+      } catch {
+        resolve(false);
+      }
+    });
+  }
+  async function loadLangPref() {
+    const data = await storageGet([LANG_STORAGE_KEY]);
+    const parsed = normalizeLangPref(data?.[LANG_STORAGE_KEY]);
+    if (parsed) langPref = parsed;
+  }
+  async function saveLangPref() {
+    return storageSet({ [LANG_STORAGE_KEY]: { ...langPref } });
+  }
   function killRt(msg) {
     if (runtimeDead) return;
     runtimeDead = true;
     autoEnabled = false;
     clearAuto();
+    closeLangPanel();
     renderAutoBtn();
+    renderLangBtn();
     toast(msg || "扩展上下文失效，请刷新页面。", true);
   }
   function splitByLen(text, maxLen) {
@@ -204,60 +314,59 @@
       .replace(/[ \t]{2,}/g, " ")
       .trim();
   }
-  const isZhChar = (ch) => /[\u3400-\u9fff]/.test(ch);
-  function splitMixedByChinese(text) {
+  function splitMixedBySourceLanguage(text, sourceLang) {
     const source = String(text ?? "");
     if (!source) return [];
     const parts = [];
     let buffer = "";
-    let currentZh = null;
+    let currentSource = null;
     for (const ch of source) {
-      const zh = isZhChar(ch);
-      if (currentZh === null) {
-        currentZh = zh;
+      const sourceChar = isSourceChar(ch, sourceLang);
+      if (currentSource === null) {
+        currentSource = sourceChar;
         buffer = ch;
         continue;
       }
-      if (zh === currentZh) {
+      if (sourceChar === currentSource) {
         buffer += ch;
       } else {
-        parts.push({ text: buffer, isZh: currentZh });
+        parts.push({ text: buffer, isSource: currentSource });
         buffer = ch;
-        currentZh = zh;
+        currentSource = sourceChar;
       }
     }
-    if (buffer) parts.push({ text: buffer, isZh: Boolean(currentZh) });
+    if (buffer) parts.push({ text: buffer, isSource: Boolean(currentSource) });
     return parts;
   }
-  function buildChineseOnlyRequestItems(sourceItems) {
+  function buildSourceOnlyRequestItems(sourceItems, sourceLang) {
     const requestItems = [];
     const planBySourceId = new Map();
     for (const source of sourceItems) {
       const sid = String(source.id);
-      const parts = splitMixedByChinese(source.text);
+      const parts = splitMixedBySourceLanguage(source.text, sourceLang);
       const planParts = [];
       for (let i = 0; i < parts.length; i += 1) {
         const part = parts[i];
-        if (part.isZh && part.text.trim()) {
+        if (part.isSource && part.text.trim()) {
           const reqId = `${sid}__c${i}`;
           requestItems.push({ id: reqId, text: part.text });
-          planParts.push({ isZh: true, reqId, raw: part.text });
+          planParts.push({ isSource: true, reqId, raw: part.text });
         } else {
-          planParts.push({ isZh: false, reqId: "", raw: part.text });
+          planParts.push({ isSource: false, reqId: "", raw: part.text });
         }
       }
       planBySourceId.set(sid, planParts);
     }
     return { requestItems, planBySourceId };
   }
-  function rebuildChineseOnlyResult(sourceItems, planBySourceId, translatedMap) {
+  function rebuildSourceOnlyResult(sourceItems, planBySourceId, translatedMap) {
     const merged = {};
     for (const source of sourceItems) {
       const sid = String(source.id);
-      const planParts = planBySourceId.get(sid) || [{ isZh: false, reqId: "", raw: String(source.text ?? "") }];
+      const planParts = planBySourceId.get(sid) || [{ isSource: false, reqId: "", raw: String(source.text ?? "") }];
       let out = "";
       for (const part of planParts) {
-        if (part.isZh && part.reqId) {
+        if (part.isSource && part.reqId) {
           const translated = normOut(translatedMap?.[part.reqId] ?? "");
           out += translated || String(part.raw ?? "");
         } else {
@@ -285,7 +394,10 @@
             items,
             forceFresh: Boolean(opts.forceFresh),
             context: String(opts.context || ""),
-            preferSingleRequest: Boolean(opts.preferSingleRequest)
+            preferSingleRequest: Boolean(opts.preferSingleRequest),
+            sourceLang: String(langPref.sourceLang || DEFAULT_LANG_PREF.sourceLang),
+            targetLang: String(langPref.targetLang || DEFAULT_LANG_PREF.targetLang),
+            preserveLang: String(langPref.preserveLang || DEFAULT_LANG_PREF.preserveLang)
           },
           (resp) => {
             if (done) return;
@@ -361,7 +473,7 @@
   function collectPayload(target) {
     if (target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement) {
       const raw = target.value;
-      if (!norm(raw) || !hasZh(raw)) return { kind: "value", segments: [] };
+      if (!norm(raw) || !hasSourceText(raw, langPref.sourceLang)) return { kind: "value", segments: [] };
       return { kind: "value", segments: [{ id: "0", text: raw }] };
     }
     const segments = [];
@@ -373,7 +485,7 @@
         const tag = p.tagName;
         if (tag === "SCRIPT" || tag === "STYLE" || tag === "NOSCRIPT") return NodeFilter.FILTER_REJECT;
         const raw = node.nodeValue || "";
-        if (!raw.trim() || !hasZh(raw)) return NodeFilter.FILTER_REJECT;
+        if (!raw.trim() || !hasSourceText(raw, langPref.sourceLang)) return NodeFilter.FILTER_REJECT;
         return NodeFilter.FILTER_ACCEPT;
       }
     });
@@ -394,7 +506,7 @@
     if (!snap) return { payload: { kind: "nodes", segments: [] }, root: null };
     if (snap.kind === "value") {
       const raw = String(snap.value ?? "");
-      if (!norm(raw) || !hasZh(raw)) return { payload: { kind: "value", segments: [] }, root: null };
+      if (!norm(raw) || !hasSourceText(raw, langPref.sourceLang)) return { payload: { kind: "value", segments: [] }, root: null };
       return { payload: { kind: "value", segments: [{ id: "0", text: raw }] }, root: null };
     }
     const root = document.createElement("div");
@@ -526,7 +638,7 @@
   function createGroup(target) {
     const g = document.createElement("div");
     g.className = C.BG;
-    const t = btn("译", "翻译为越南语", C.T, (e) => {
+    const t = btn("译", `翻译为${langLabel(langPref.targetLang)}`, C.T, (e) => {
       e.preventDefault();
       e.stopPropagation();
       handleTranslate(target);
@@ -547,11 +659,171 @@
     document.documentElement.appendChild(g);
     return { group: g, translateBtn: t, retryBtn: ry, restoreBtn: rs, history: [], lastSourceSnapshot: null, busy: false, inView: false };
   }
+  function refreshTranslateBtnTitles() {
+    const title = `翻译为${langLabel(langPref.targetLang)}`;
+    for (const [, ui] of tracked) {
+      ui.translateBtn.title = title;
+      ui.translateBtn.setAttribute("aria-label", title);
+    }
+  }
   function renderAutoBtn() {
     if (!autoBtn) return;
     autoBtn.disabled = runtimeDead;
     autoBtn.classList.toggle(C.AUTO_ON, autoEnabled && !runtimeDead);
     autoBtn.textContent = runtimeDead ? "自动译:失效" : autoEnabled ? "自动译:开" : "自动译:关";
+  }
+  function renderLangBtn() {
+    if (!langBtn) return;
+    langBtn.disabled = runtimeDead;
+    langBtn.textContent = `语言:${langBrief()}`;
+    langBtn.title = `保留:${langLabel(langPref.preserveLang)} | 源:${langLabel(langPref.sourceLang)} | 目标:${langLabel(
+      langPref.targetLang
+    )}`;
+    langBtn.setAttribute("aria-label", langBtn.title);
+  }
+  function isLangPanelOpen() {
+    return Boolean(langPanel && !langPanel.hidden);
+  }
+  function buildLangSelect(value, fallback) {
+    const select = document.createElement("select");
+    select.className = C.LANG_SELECT;
+    for (const it of LANG_OPTIONS) {
+      const opt = document.createElement("option");
+      opt.value = it.code;
+      opt.textContent = `${it.label} (${it.code})`;
+      select.appendChild(opt);
+    }
+    select.value = normalizeLangCodeInput(value) || normalizeLangCodeInput(fallback) || DEFAULT_LANG_PREF.sourceLang;
+    return select;
+  }
+  function syncLangPanelValues() {
+    if (!langPreserveSelect || !langSourceSelect || !langTargetSelect) return;
+    langPreserveSelect.value = normalizeLangCodeInput(langPref.preserveLang) || DEFAULT_LANG_PREF.preserveLang;
+    langSourceSelect.value = normalizeLangCodeInput(langPref.sourceLang) || DEFAULT_LANG_PREF.sourceLang;
+    langTargetSelect.value = normalizeLangCodeInput(langPref.targetLang) || DEFAULT_LANG_PREF.targetLang;
+  }
+  function unbindLangPanelDismiss() {
+    if (langOutsideHandler) {
+      document.removeEventListener("pointerdown", langOutsideHandler, true);
+      langOutsideHandler = null;
+    }
+    if (langEscHandler) {
+      document.removeEventListener("keydown", langEscHandler, true);
+      langEscHandler = null;
+    }
+  }
+  function closeLangPanel() {
+    if (!langPanel) return;
+    langPanel.hidden = true;
+    unbindLangPanelDismiss();
+  }
+  function bindLangPanelDismiss() {
+    unbindLangPanelDismiss();
+    langOutsideHandler = (e) => {
+      const target = e.target;
+      if (langPanel?.contains(target) || langBtn?.contains(target)) return;
+      closeLangPanel();
+    };
+    langEscHandler = (e) => {
+      if (e.key === "Escape") closeLangPanel();
+    };
+    document.addEventListener("pointerdown", langOutsideHandler, true);
+    document.addEventListener("keydown", langEscHandler, true);
+  }
+  async function applyLangPref(next) {
+    const parsed = normalizeLangPref(next);
+    if (!parsed) {
+      toast("语言设置无效。", true);
+      return false;
+    }
+    if (parsed.sourceLang === parsed.targetLang) {
+      toast("源语言和目标语言不能相同。", true);
+      return false;
+    }
+    langPref = parsed;
+    refreshTranslateBtnTitles();
+    renderLangBtn();
+    clearAuto();
+    const ok = await saveLangPref();
+    if (!ok) {
+      toast("语言设置已更新，但本地保存失败。", true);
+      return false;
+    }
+    toast(`语言设置已保存：${langLabel(langPref.sourceLang)}→${langLabel(langPref.targetLang)}。`);
+    return true;
+  }
+  function ensureLangPanel() {
+    if (langPanel && document.contains(langPanel)) return langPanel;
+    const panel = document.createElement("div");
+    panel.className = C.LANG_PANEL;
+    panel.hidden = true;
+
+    const makeRow = (label, select) => {
+      const row = document.createElement("div");
+      row.className = C.LANG_ROW;
+      const lb = document.createElement("span");
+      lb.className = C.LANG_LABEL;
+      lb.textContent = label;
+      row.appendChild(lb);
+      row.appendChild(select);
+      return row;
+    };
+
+    langPreserveSelect = buildLangSelect(langPref.preserveLang, DEFAULT_LANG_PREF.preserveLang);
+    langSourceSelect = buildLangSelect(langPref.sourceLang, DEFAULT_LANG_PREF.sourceLang);
+    langTargetSelect = buildLangSelect(langPref.targetLang, DEFAULT_LANG_PREF.targetLang);
+
+    panel.appendChild(makeRow("保留", langPreserveSelect));
+    panel.appendChild(makeRow("源语", langSourceSelect));
+    panel.appendChild(makeRow("目标", langTargetSelect));
+
+    const actions = document.createElement("div");
+    actions.className = C.LANG_ACTIONS;
+
+    const saveBtn = document.createElement("button");
+    saveBtn.type = "button";
+    saveBtn.className = C.LANG_SAVE;
+    saveBtn.textContent = "保存";
+    saveBtn.addEventListener("click", async () => {
+      const ok = await applyLangPref({
+        preserveLang: langPreserveSelect?.value,
+        sourceLang: langSourceSelect?.value,
+        targetLang: langTargetSelect?.value
+      });
+      if (ok) closeLangPanel();
+    });
+
+    const cancelBtn = document.createElement("button");
+    cancelBtn.type = "button";
+    cancelBtn.className = C.LANG_CANCEL;
+    cancelBtn.textContent = "取消";
+    cancelBtn.addEventListener("click", () => {
+      syncLangPanelValues();
+      closeLangPanel();
+    });
+
+    actions.appendChild(cancelBtn);
+    actions.appendChild(saveBtn);
+    panel.appendChild(actions);
+    ensureControlsRoot().appendChild(panel);
+
+    langPanel = panel;
+    return langPanel;
+  }
+  function ensureControlsRoot() {
+    if (controlsRoot && document.contains(controlsRoot)) return controlsRoot;
+    controlsRoot = document.createElement("div");
+    controlsRoot.className = C.CTRL;
+    document.documentElement.appendChild(controlsRoot);
+    return controlsRoot;
+  }
+  function openLangConfig() {
+    if (runtimeDead) return toast("扩展已更新，请刷新页面。", true);
+    ensureLangPanel();
+    if (isLangPanelOpen()) return closeLangPanel();
+    syncLangPanelValues();
+    langPanel.hidden = false;
+    bindLangPanelDismiss();
   }
   function queueSync() {
     if (syncQueued) return;
@@ -567,7 +839,9 @@
     const wasEnabled = autoEnabled;
     autoEnabled = false;
     clearAuto();
+    closeLangPanel();
     renderAutoBtn();
+    renderLangBtn();
     if (wasEnabled && opts.withToast) toast(opts.withToast);
   }
   function handleUrlChanged() {
@@ -611,7 +885,19 @@
       if (autoEnabled) scheduleAutoSweep();
     });
     renderAutoBtn();
-    document.documentElement.appendChild(autoBtn);
+    ensureControlsRoot().appendChild(autoBtn);
+  }
+  function ensureLangBtn() {
+    if (langBtn) return;
+    langBtn = document.createElement("button");
+    langBtn.type = "button";
+    langBtn.className = C.LANG;
+    langBtn.addEventListener("click", () => {
+      openLangConfig();
+    });
+    renderLangBtn();
+    ensureControlsRoot().appendChild(langBtn);
+    ensureLangPanel();
   }
   function enqueueAuto(target, signature, payload) {
     if (autoQueueSet.has(target)) return;
@@ -761,7 +1047,7 @@
     const writeData = tableSafeSnap ? collectFromSnapshot({ kind: "nodes", html: target.innerHTML }) : snapData;
     const usePayload = writeData ? writeData.payload : payload;
     if (!usePayload?.segments?.length) {
-      if (!silent) toast("这个区域没有可翻译的中文文本。", true);
+      if (!silent) toast(`这个区域没有可翻译的${langLabel(langPref.sourceLang)}文本。`, true);
       return false;
     }
     const hs = makeSnapshot(target, payload);
@@ -773,10 +1059,10 @@
         usePayload.kind === "value"
           ? usePayload.segments.map((x) => ({ id: x.id, text: x.text }))
           : usePayload.segments.map((x) => ({ id: x.id, text: x.core }));
-      const chinesePlan = buildChineseOnlyRequestItems(srcItems);
-      const reqItems = chinesePlan.requestItems;
+      const sourcePlan = buildSourceOnlyRequestItems(srcItems, langPref.sourceLang);
+      const reqItems = sourcePlan.requestItems;
       if (!reqItems.length) {
-        if (!silent) toast("这个区域没有可翻译的中文文本。", true);
+        if (!silent) toast(`这个区域没有可翻译的${langLabel(langPref.sourceLang)}文本。`, true);
         return false;
       }
       const reqTranslated =
@@ -787,7 +1073,7 @@
               contextText: getContext(target, writeData)
             })
           : await resolveWithCache(reqItems, !forceFresh);
-      const tr = rebuildChineseOnlyResult(srcItems, chinesePlan.planBySourceId, reqTranslated);
+      const tr = rebuildSourceOnlyResult(srcItems, sourcePlan.planBySourceId, reqTranslated);
       if (usePayload.kind === "value") {
         if (target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement) {
           target.value = String(tr["0"] ?? "");
@@ -847,13 +1133,19 @@
     toast("已恢复，当前区域已切换为手动模式。");
     queueSync();
   }
-  function init() {
+  async function init() {
     ensureAutoBtn();
+    ensureLangBtn();
     autoEnabled = false;
     renderAutoBtn();
+    await loadLangPref();
+    refreshTranslateBtnTitles();
+    renderLangBtn();
     queueSync();
     if (autoEnabled && !runtimeDead) scheduleAutoSweep();
   }
   observe();
-  init();
+  init().catch(() => {
+    renderLangBtn();
+  });
 })();
