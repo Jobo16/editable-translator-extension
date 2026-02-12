@@ -28,15 +28,12 @@
     }
   ],
   "icons": {
-    "16": "tran.ico",
-    "32": "tran.ico",
-    "48": "tran.ico",
-    "128": "tran.ico"
+    "16": "tran.png",
+    "32": "tran.png",
+    "48": "tran.png",
+    "128": "tran.png"
   },
   "action": {
-    "default_icon": {
-      "16": "tran.ico",
-      "32": "tran.ico"
-    }
+    "default_icon": "tran.png"
   }
 }
